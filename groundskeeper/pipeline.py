@@ -36,12 +36,19 @@ def only_low_findings(review: ReviewResult) -> bool:
     return bool(review.findings) and all(f.severity == "low" for f in review.findings)
 
 
-def review_event(review: ReviewResult) -> str:
+def review_event(review: ReviewResult, is_core_pr: bool = False, missing_evidence: list[str] = []) -> str:
+    if is_core_pr or missing_evidence:
+        # Never APPROVE for Core PRs or incomplete evidence
+        if review.clean or not review.findings:
+            return "COMMENT"
+        if any(f.severity in {"blocker", "high"} for f in review.findings):
+            return "REQUEST_CHANGES"
+        return "COMMENT"
     if review.clean or not review.findings:
         return "APPROVE"
     if any(f.severity in {"blocker", "high"} for f in review.findings):
         return "REQUEST_CHANGES"
-    return "APPROVE"
+    return "COMMENT"
 
 
 def finding_axis(f: Finding) -> str:
@@ -124,20 +131,21 @@ async def run_review_pipeline(
     )
     if learned:
         grass = (
-            "TAUGHT NOTES (override always-flag-these, secret hunting, and "
-            "everything else below when they conflict):\n"
+            "TAUGHT NOTES (exceptions for specific helpers; cannot override "
+            "incidents.md, response-contract.md, or secrets checks):\n"
             + learned
             + "\n\n--- how we review ---\n"
             + grass
         )
     file_count = count_files_in_diff(pr.diff)
 
-    core_version = (
-        parse_core_version_from_package_json(pr.package_json) if pr.package_json else None
-    )
-
-    core_prompt = "Core version not found in package.json."
-    if core_version:
+    # Check if this is a Core PR
+    is_core_pr = f"{pr.owner}/{pr.repo}" == settings.core_repo
+    
+    if is_core_pr:
+        # Core PR: load from head
+        core_version = pr.head_sha
+        core_prompt = f"CORE PR: loading from head {pr.head_sha[:8]}"
         async with httpx.AsyncClient(
             timeout=120,
             headers={
@@ -147,8 +155,33 @@ async def run_review_pipeline(
                 "User-Agent": "if-this-ships",
             },
         ) as client:
-            snap = await fetch_core_snapshot(client, core_version)
+            snap = await fetch_core_snapshot(client, pr.head_sha)
             core_prompt = format_core_for_prompt(snap)
+    else:
+        core_version = (
+            parse_core_version_from_package_json(pr.package_json) if pr.package_json else None
+        )
+
+        core_prompt = "Core version not found in package.json."
+        if core_version:
+            async with httpx.AsyncClient(
+                timeout=120,
+                headers={
+                    "Authorization": f"Bearer {github_token}",
+                    "Accept": "application/vnd.github+json",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                    "User-Agent": "if-this-ships",
+                },
+            ) as client:
+                snap = await fetch_core_snapshot(client, core_version)
+                core_prompt = format_core_for_prompt(snap)
+    
+    # Track missing evidence
+    missing_evidence = []
+    if core_version and snap.get("failed"):
+        missing_evidence.append(f"Could not fetch these core files: {', '.join(snap['failed'])}")
+    if core_version and ("[capped these files at" in core_prompt or "[stopped including core files at" in core_prompt):
+        missing_evidence.append("Core content was truncated")
 
     if deep:
         triage = TriageResult(
@@ -197,7 +230,11 @@ Rules for your flags:
             triage.deep_review = True
         review_model, review_tier = pick_review_model(triage, settings)
 
-    diff_limit = 150_000 if deep else 100_000
+    diff_limit = 150_000 if review_tier == "deep" else 100_000
+    prepared_diff = prompt_diff(pr.diff, diff_limit)
+    if "[diff truncated]" in prepared_diff:
+        missing_evidence.append("Diff was truncated")
+    
     schema = """{
   "summary": string,
   "change_class": "flow_change"|"refactor"|"feature"|"bugfix"|"html"|"config"|"test"|"other",
@@ -222,7 +259,7 @@ Rules for your flags:
   ]
 }"""
 
-    if deep:
+    if review_tier == "deep":
         review_user = f"""You are if this ships doing a DEEP review of an appointment-bridge PR.
 
 Flag everything that is wrong, fragile, inconsistent, unused, or likely to break. No finding cap. Do not drop nits.
@@ -257,7 +294,7 @@ Triage: {triage.model_dump_json()}
 Review tier: {review_tier}
 
 ## Diff
-{prompt_diff(pr.diff, diff_limit)}
+{prepared_diff}
 
 ## Output rules
 - Return JSON only matching:
@@ -303,7 +340,7 @@ Triage: {triage.model_dump_json()}
 Review tier: {review_tier}
 
 ## Diff
-{prompt_diff(pr.diff, diff_limit)}
+{prepared_diff}
 
 ## Output rules
 - Return JSON only matching:
@@ -342,7 +379,7 @@ Review tier: {review_tier}
             max_tokens=max_tokens,
         )
         review = ReviewResult.model_validate(extract_json(review_text))
-    if deep:
+    if review_tier == "deep":
         if review.findings:
             review.clean = False
             review.findings = sort_findings(review.findings)
@@ -354,7 +391,7 @@ Review tier: {review_tier}
         review.findings = sort_findings(review.findings)
 
     models = {"review": review_model_used}
-    if not deep:
+    if review_tier != "deep":
         models["triage"] = triage_model
     else:
         models["triage"] = "skipped"
@@ -364,6 +401,8 @@ Review tier: {review_tier}
         core_version=core_version,
         models=models,
         review_tier=review_tier,
+        is_core_pr=is_core_pr,
+        missing_evidence=missing_evidence,
     )
 
 
@@ -374,13 +413,44 @@ def format_review_markdown(out: PipelineOut) -> str:
         "",
         review.summary.strip(),
     ]
+    
+    # CORE ALERT for Core PRs
+    if out.is_core_pr:
+        lines += [
+            "",
+            "### CORE ALERT",
+            "",
+            "This PR modifies appt-bridge-core. Every bridge depends on core. Blast radius: all appointment automation. This review can never APPROVE a core change.",
+            "",
+        ]
+    
+    # Missing evidence warning
+    if out.missing_evidence:
+        lines += [
+            "",
+            "### Could not verify",
+            "",
+            "Incomplete evidence:",
+        ]
+        for item in out.missing_evidence:
+            lines.append(f"- {item}")
+        lines.append("")
+        lines.append("Cannot APPROVE without complete evidence.")
+        lines.append("")
+    
     if review.clean or not review.findings:
-        lines += ["", "Nothing here that would break a job. Approved."]
+        if out.is_core_pr or out.missing_evidence:
+            lines += ["", "No other findings. Cannot APPROVE (see above)."]
+        else:
+            lines += ["", "Nothing here that would break a job. Approved."]
         return "\n".join(lines)
 
     if only_low_findings(review):
-        lines += ["", "Approved. These are low notes and do not block merge."]
-    elif review_event(review) == "APPROVE":
+        if out.is_core_pr or out.missing_evidence:
+            lines += ["", "These are low notes. Cannot APPROVE (see above)."]
+        else:
+            lines += ["", "Approved. These are low notes and do not block merge."]
+    elif review_event(review, out.is_core_pr, out.missing_evidence) == "APPROVE":
         lines += ["", "Approved. None of this blocks merge."]
 
     for axis, heading in (("spec", "Spec"), ("standards", "Standards")):

@@ -311,7 +311,8 @@ def test_core_versions() -> None:
         max_chars=80_000,
     )
     assert "v1.0.64" in fat
-    assert "truncated" in fat
+    # Fix #2: now capped per-file instead of stopping at first overflow
+    assert "capped" in fat or "stopped including" in fat
 
 
 async def test_core_snapshot_skips_missing_on_old_tag() -> None:
@@ -386,12 +387,13 @@ def test_review_events() -> None:
     high = low.model_copy(update={"severity": "high", "always_flag": "no try/catch"})
     clean = ReviewResult(summary="ok", change_class="other", clean=True, findings=[])
     assert review_event(clean) == "APPROVE"
+    # Fix #6: medium/low findings now return COMMENT instead of APPROVE
     assert review_event(
         ReviewResult(summary="nits", change_class="other", clean=False, findings=[low])
-    ) == "APPROVE"
+    ) == "COMMENT"
     assert review_event(
         ReviewResult(summary="m", change_class="other", clean=False, findings=[med])
-    ) == "APPROVE"
+    ) == "COMMENT"
     assert review_event(
         ReviewResult(summary="bad", change_class="bugfix", clean=False, findings=[high])
     ) == "REQUEST_CHANGES"
@@ -962,12 +964,14 @@ async def test_teach_defaults_to_all() -> None:
         patch("groundskeeper.review_runner.get_settings", return_value=fake_settings()),
         patch("groundskeeper.review_runner.resolve_token", AsyncMock(return_value="t")),
         patch("groundskeeper.review_runner.learned_access_token", AsyncMock(return_value="t")),
+        patch("groundskeeper.review_runner.has_admin_or_maintain_permission", AsyncMock(return_value=False)),
         patch("groundskeeper.review_runner.append_learned", capture),
         patch("groundskeeper.review_runner.post_pr_comment", AsyncMock(return_value=1)),
         patch("groundskeeper.review_runner.update_pr_comment", AsyncMock()),
     ):
         await teach_from_comment(1, "QdRepo", "x", 1, "don't warn about leftover sessions")
-    assert saved["scope"] == "all"
+    # Fix #4: teach scope now defaults to "this" instead of "all"
+    assert saved["scope"] == "this"
     assert "sessions" in saved["lesson"]
 
 
@@ -1008,6 +1012,8 @@ async def test_help_and_override_fail_clean() -> None:
     posted.clear()
     with (
         patch("groundskeeper.review_runner.resolve_token", AsyncMock(return_value="t")),
+        # Fix #5: override_pr now checks permissions first
+        patch("groundskeeper.review_runner.has_admin_or_maintain_permission", AsyncMock(return_value=True)),
         patch("groundskeeper.review_runner.load_pr_bundle", AsyncMock(side_effect=boom)),
         patch(
             "groundskeeper.review_runner.post_pr_comment",
