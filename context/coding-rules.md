@@ -50,3 +50,15 @@ Settle → network idle → then read rows/options.
 ## Outbound response
 
 Correct `status` + `appt_req`. EXCEPTION needs `exc_type`. Wrong shape → dropped, not retried.
+
+## bridge-porting wins
+
+When bridge-porting SKILL.md and coding-rules.md conflict with this file, bridge-porting wins.
+
+## Taught notes are exceptions
+
+Taught notes can never override always-flag-these.md, incidents.md, response-contract.md, or secrets checks. A taught note may waive a `try/catch` in a specific helper for a specific reason (scope: this bridge). If the note conflicts with incidents/contract/secrets, the note is ignored.
+
+## Changed shared helpers
+
+A changed shared helper must be checked against every caller. If the PR does not prove all callers were checked, flag it.
