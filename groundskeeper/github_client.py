@@ -320,3 +320,19 @@ async def ensure_branch(
     if not base:
         raise RuntimeError(f"no {from_branch} to create {branch} from")
     await create_branch(token, owner, repo, branch, base)
+
+
+async def has_admin_or_maintain_permission(
+    token: str, owner: str, repo: str, username: str
+) -> bool:
+    """Check if user has admin or maintain permission on the repo."""
+    async with httpx.AsyncClient(timeout=30) as client:
+        r = await client.get(
+            f"https://api.github.com/repos/{owner}/{repo}/collaborators/{username}/permission",
+            headers=_headers(token),
+        )
+        if r.status_code != 200:
+            return False
+        data = r.json()
+        permission = data.get("permission", "").lower()
+        return permission in {"admin", "maintain"}

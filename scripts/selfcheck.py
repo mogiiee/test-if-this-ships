@@ -260,7 +260,8 @@ this only
         clean=False,
         findings=[low],
     )
-    assert review_event(low_only) == "APPROVE"
+    # Fix #6: medium/low findings now return COMMENT instead of APPROVE
+    assert review_event(low_only) == "COMMENT"
     low_md = format_review_markdown(
         PipelineOut(
             triage=TriageResult(files_changed=1, reason="tiny"),

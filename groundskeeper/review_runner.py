@@ -15,6 +15,7 @@ from groundskeeper.fail import fail_body
 from groundskeeper.github_client import (
     core_token,
     get_review_comment,
+    has_admin_or_maintain_permission,
     learned_access_token,
     list_issue_comments,
     load_pr_bundle,
@@ -114,7 +115,7 @@ async def review_pr(
 
         ticker = asyncio.create_task(heartbeat())
         out = await run_review_pipeline(core_token(token), bundle, deep=deep)
-        event = review_event(out.review)
+        event = review_event(out.review, out.is_core_pr, out.missing_evidence)
         body = format_review_markdown(out)
         inline = [
             {"path": f.path, "line": f.line, "body": format_inline_body(f)}
@@ -160,6 +161,17 @@ async def override_pr(
 ) -> None:
     token = await resolve_token(installation_id)
     try:
+        # Check permission
+        has_perm = await has_admin_or_maintain_permission(token, owner, repo, who)
+        if not has_perm:
+            await post_pr_comment(
+                token,
+                owner,
+                repo,
+                number,
+                "## if this ships\n\nOverride requires admin or maintain permission.",
+            )
+            return
         bundle = await load_pr_bundle(token, owner, repo, number)
         await submit_pr_review(
             token,
@@ -253,11 +265,12 @@ async def teach_from_comment(
     lesson: str,
     about: str = "",
     in_reply_to: int | None = None,
+    who: str = "developer",
 ) -> None:
     try:
         settings = get_settings()
         explicit = parse_scope(lesson, settings.bot_login)
-        scope = explicit or "all"
+        scope = explicit or "this"
         lesson = strip_scope(lesson).strip()
         if not lesson:
             token = await resolve_token(installation_id)
@@ -270,6 +283,13 @@ async def teach_from_comment(
             )
             return
         install_token = await resolve_token(installation_id)
+        # Check permission for global scope
+        if explicit == "all":
+            has_perm = await has_admin_or_maintain_permission(
+                install_token, owner, repo, who
+            )
+            if not has_perm:
+                scope = "this"
         token = settings.github_token or install_token
         if in_reply_to:
             try:

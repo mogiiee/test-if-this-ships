@@ -96,6 +96,7 @@ async def _queue_command(
             rest,
             about,
             in_reply_to,
+            who,
         )
         return {"ok": True, "queued": "teach"}
     scope = parse_scope(body, settings.bot_login)
@@ -155,24 +156,6 @@ async def github_webhook(
             who=(comment.get("user") or {}).get("login") or "developer",
             in_reply_to=comment.get("in_reply_to_id"),
         )
-
-    if x_github_event == "pull_request_review" and payload.get("action") == "submitted":
-        review = payload.get("review") or {}
-        user = review.get("user") or {}
-        if _is_bot(user):
-            return {"ok": True, "skipped": "bot"}
-        if (review.get("state") or "").lower() != "approved":
-            return {"ok": True, "skipped": "not an approve"}
-        pr = payload.get("pull_request") or {}
-        background.add_task(
-            override_pr,
-            installation_id,
-            owner,
-            name,
-            pr.get("number"),
-            user.get("login") or "developer",
-        )
-        return {"ok": True, "queued": "human-approve"}
 
     return {"ok": True, "ignored": x_github_event}
 

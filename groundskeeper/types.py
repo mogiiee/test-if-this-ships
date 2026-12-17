@@ -76,3 +76,6 @@ class PipelineOut(BaseModel):
     core_version: str | None
     models: dict[str, str]
     review_tier: str  # triage | sonnet | deep
+    is_core_pr: bool = False
+    missing_evidence: list[str] = []
+    core_blast_radius: str = ""
