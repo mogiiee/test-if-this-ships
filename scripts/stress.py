@@ -220,15 +220,55 @@ def test_commands() -> None:
         ("@if-this-ships override", "override"),
         ("@if-this-ships overwrite", "override"),
         ("@if-this-ships approve", "override"),
+        ("@if-this-ships commands", "help"),
+        ("@if-this-ships /review", "review"),
+        ("if this ships review", "review"),
+        ("@IF-THIS-SHIPS REVIEW", "review"),
+        ("  @if-this-ships review", "review"),
+        ("@review", "review"),
+        ("  @review", "review"),
+        ("@Review", "review"),
+        ("@review review", "review"),
+        ("@review deep", "deep"),
+        ("@review deep review", "deep"),
+        ("@review deepreview", "deep"),
+        ("@review review deep", "deep"),
+        ("@review help", "help"),
+        ("@review commands", "help"),
+        ("@review override", "override"),
+        ("@review overwrite", "override"),
+        ("@review approve", "override"),
+        ("@review.", "review"),
     ]
     for body, cmd in cases:
         got, _ = parse_mention(body, BOT)
         assert got == cmd, (body, got)
     cmd, lesson = parse_mention("@if-this-ships teach don't warn about sessions", BOT)
     assert cmd == "teach" and "sessions" in lesson
+    cmd, lesson = parse_mention("@if-this-ships learn don't warn about sessions", BOT)
+    assert cmd == "teach" and "sessions" in lesson
+    cmd, lesson = parse_mention("@review teach don't warn about sessions", BOT)
+    assert cmd == "teach" and "sessions" in lesson
+    cmd, lesson = parse_mention("@review /teach don't warn about sessions", BOT)
+    assert cmd == "teach" and "sessions" in lesson
+    cmd, lesson = parse_mention("@review learn don't warn about sessions", BOT)
+    assert cmd == "teach" and "sessions" in lesson
     assert parse_mention("looks fine", BOT) == (None, "")
+    assert parse_mention("@if-this-ships deepreview", BOT) == (None, "deepreview")
+    assert parse_mention("please @if-this-ships review", BOT) == (None, "please review")
+    assert parse_mention("@reviewer", BOT) == (None, "")
+    assert parse_mention("@reviewer review", BOT) == (None, "")
+    assert parse_mention("@review-bot", BOT) == (None, "")
+    assert parse_mention("@review.com", BOT) == (None, "")
+    assert parse_mention("please @review", BOT) == (None, "")
+    assert parse_mention("contact foo@review.com", BOT) == (None, "")
+    assert parse_mention("review", BOT) == (None, "")
     help_md = help_body("https://github.com/QdRepo/if-this-ships-notes/blob/main/learned.md")
     for bit in (
+        "@review teach",
+        "@review override",
+        "`@review`",
+        "@review deep",
         "@if-this-ships teach",
         "@if-this-ships override",
         "@if-this-ships review",
@@ -1089,7 +1129,45 @@ def test_webhook_routes() -> None:
         assert r.json()["queued"] == "teach-scope"
         finish_m.assert_called()
 
+        raw, headers = signed(issue_comment("@review"), "issue_comment")
+        r = client.post("/webhooks/github", content=raw, headers=headers)
+        assert r.json()["queued"] == "review"
+
+        raw, headers = signed(issue_comment("  @review deep"), "issue_comment")
+        r = client.post("/webhooks/github", content=raw, headers=headers)
+        assert r.json()["queued"] == "deep"
+
+        raw, headers = signed(issue_comment("@review deepreview"), "issue_comment")
+        r = client.post("/webhooks/github", content=raw, headers=headers)
+        assert r.json()["queued"] == "deep"
+
+        raw, headers = signed(issue_comment("@review help"), "issue_comment")
+        r = client.post("/webhooks/github", content=raw, headers=headers)
+        assert r.json()["queued"] == "help"
+
+        raw, headers = signed(issue_comment("@review override"), "issue_comment")
+        r = client.post("/webhooks/github", content=raw, headers=headers)
+        assert r.json()["queued"] == "override"
+
+        raw, headers = signed(
+            issue_comment("@review teach never fake REQUESTED"), "issue_comment"
+        )
+        r = client.post("/webhooks/github", content=raw, headers=headers)
+        assert r.json()["queued"] == "teach"
+
+        raw, headers = signed(issue_comment("@reviewer please look"), "issue_comment")
+        r = client.post("/webhooks/github", content=raw, headers=headers)
+        assert r.json()["skipped"] == "no command"
+
+        raw, headers = signed(issue_comment("please @review"), "issue_comment")
+        r = client.post("/webhooks/github", content=raw, headers=headers)
+        assert r.json()["skipped"] == "no command"
+
         raw, headers = signed(issue_comment("@if-this-ships review", bot=True), "issue_comment")
+        r = client.post("/webhooks/github", content=raw, headers=headers)
+        assert r.json()["skipped"] == "bot"
+
+        raw, headers = signed(issue_comment("@review", bot=True), "issue_comment")
         r = client.post("/webhooks/github", content=raw, headers=headers)
         assert r.json()["skipped"] == "bot"
 
