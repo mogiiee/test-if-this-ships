@@ -226,7 +226,7 @@ Rules for your flags:
         review_user = f"""You are if this ships doing a DEEP review of an appointment-bridge PR.
 
 Flag everything that is wrong, fragile, inconsistent, unused, or likely to break. No finding cap. Do not drop nits.
-This is not the sparse `@if-this-ships review` pass. Walk every file in the diff. Do not stop at the first issue. Do not rubber-stamp.
+This is not the sparse `@review` pass. Walk every file in the diff. Do not stop at the first issue. Do not rubber-stamp.
 
 You MUST look for and report, when present:
 - Security: secrets, tokens, creds in logs, unsafe eval/URL, auth gaps

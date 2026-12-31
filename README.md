@@ -10,14 +10,28 @@ Internal GitHub PR reviewer for appointment bridges (`appt_sys_*`). Sparse. Cons
 
 **No.** Reviews appear as GitHub PR comments. The only HTTP extras are `GET /health` and FastAPI `/docs` (API schema, not a review UI).
 
-Trigger: comment `@groundskeeper review` on a PR, or `POST /review`.
+Trigger: comment `@review` on a PR, or `POST /review`. `@if-this-ships review` and its existing variants still work the same way.
+
+### Commands
+
+Post one of these as a PR comment. `@review` must start the comment (leading whitespace is fine) and must be a standalone word, so `@reviewer` and emails do not fire.
+
+| Mode | New form | Still works |
+|---|---|---|
+| Normal review | `@review` | `@if-this-ships review` |
+| Deep review | `@review deep` | `@if-this-ships deep review` |
+| Help | `@review help` | `@if-this-ships` or `@if-this-ships help` |
+| Teach | `@review teach …` | `@if-this-ships teach …` |
+| Override | `@review override` | `@if-this-ships override` |
+
+Also accepted for deep review: `@review deep review`, `@review deepreview`, `@review review deep`, `@if-this-ships deep`, `@if-this-ships review deep`.
 
 ---
 
 ## How it works
 
 ```
-@groundskeeper review
+@review
         │
         ▼
 Load PR + diff + package.json from GitHub (token from env)
@@ -75,7 +89,7 @@ Every `context/*.md` is loaded into the prompt. Restart the server after edits.
 1. Edit the matching file, or add a new `context/your-topic.md`.
 2. Write plain English: what to flag + what breaks if it ships.
 3. If it must never be skipped, add it to `always-flag-these.md`.
-4. Restart Groundskeeper. Run `@groundskeeper review` on a PR.
+4. Restart Groundskeeper. Run `@review` on a PR.
 
 ### Edit / remove
 
@@ -123,7 +137,7 @@ All GitHub access is from environment variables — nothing hardcoded.
 Webhook URL for the App: `https://<host>/webhooks/github`  
 App permissions: Pull requests R/W, Contents read, Issues write, Metadata read. Event: Issue comment.
 
-You need **both**: a PAT (`GITHUB_TOKEN`) to read private `QdRepo/appt_bridge_core`, and a GitHub App so `@groundskeeper review` on a PR fires a webhook.
+You need **both**: a PAT (`GITHUB_TOKEN`) to read private `QdRepo/appt_bridge_core`, and a GitHub App so `@review` on a PR fires a webhook.
 
 ### A. Personal access token (`GITHUB_TOKEN`)
 
@@ -171,7 +185,7 @@ Create it **on the QdRepo org** so it can be installed on org repos:
    - **Metadata:** Read-only (required)
 6. **Permissions** → Organization: leave none.
 7. **Subscribe to events:**
-   - **Issue comment** (required — this is `@groundskeeper review`)
+   - **Issue comment** (required — this is `@review`)
    - Optional later: **Pull request** (only if you add auto-review on open)
 8. **Where can this GitHub App be installed?** Only on this account (QdRepo).
 9. **Create GitHub App**.
@@ -188,7 +202,11 @@ You still keep `GITHUB_TOKEN` even after the App exists: the App may not be inst
 ### Trigger
 
 ```text
-@groundskeeper review
+@review
+```
+
+```text
+@if-this-ships review
 ```
 
 ```bash
@@ -221,7 +239,7 @@ Groundskeeper is a **small always-on HTTP service**. GitHub App webhooks need a 
 
 **Yes as GitHub Actions** (different trigger model):
 
-- Workflow listens for `issue_comment` containing `@groundskeeper review` (or `workflow_dispatch` / PR events).
+- Workflow listens for `issue_comment` containing `@review` or `@if-this-ships review` (or `workflow_dispatch` / PR events).
 - Job installs Python, runs a one-shot review script, posts comments with `GITHUB_TOKEN` / App token.
 - Secrets live in repo/org Actions secrets (`ANTHROPIC_API_KEY`, etc.).
 - Pros: no separate host. Cons: cold start every run, Actions minutes cost, webhook App path in this repo is unused unless you keep both.
@@ -364,6 +382,10 @@ GitHub App → **General**: [https://github.com/settings/apps/if-this-ships](htt
 #### 6. Test
 
 On a PR in that repo, comment:
+
+```text
+@review
+```
 
 ```text
 @if-this-ships review

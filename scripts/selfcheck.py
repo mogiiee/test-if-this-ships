@@ -79,7 +79,57 @@ def main() -> None:
         "teach",
         "don't warn about sessions",
     )
+    assert parse_mention("@if-this-ships learn don't warn about sessions", "if-this-ships") == (
+        "teach",
+        "don't warn about sessions",
+    )
+    assert parse_mention("@if-this-ships teach this don't warn about sessions", "if-this-ships") == (
+        "teach",
+        "don't warn about sessions",
+    )
+    assert parse_mention("@if-this-ships commands", "if-this-ships") == ("help", "")
+    assert parse_mention("@if-this-ships approve", "if-this-ships") == ("override", "")
+    assert parse_mention("@if-this-ships /review", "if-this-ships") == ("review", "")
+    assert parse_mention("if this ships review", "if-this-ships") == ("review", "")
+    assert parse_mention("@IF-THIS-SHIPS REVIEW", "if-this-ships") == ("review", "")
+    assert parse_mention("  @if-this-ships review", "if-this-ships") == ("review", "")
+    assert parse_mention("@if-this-ships deepreview", "if-this-ships") == (None, "deepreview")
+    assert parse_mention("please @if-this-ships review", "if-this-ships") == (None, "please review")
     assert parse_mention("looks fine", "if-this-ships") == (None, "")
+    # New @review forms map to the same modes. Bare @review is the normal review.
+    assert parse_mention("@review", "if-this-ships") == ("review", "")
+    assert parse_mention("  @review", "if-this-ships") == ("review", "")
+    assert parse_mention("@Review", "if-this-ships") == ("review", "")
+    assert parse_mention("@review review", "if-this-ships") == ("review", "")
+    assert parse_mention("@review deep", "if-this-ships") == ("deep", "")
+    assert parse_mention("@review deep review", "if-this-ships") == ("deep", "")
+    assert parse_mention("@review deepreview", "if-this-ships") == ("deep", "")
+    assert parse_mention("@review review deep", "if-this-ships") == ("deep", "")
+    assert parse_mention("@review help", "if-this-ships") == ("help", "")
+    assert parse_mention("@review commands", "if-this-ships") == ("help", "")
+    assert parse_mention("@review override", "if-this-ships") == ("override", "")
+    assert parse_mention("@review overwrite", "if-this-ships") == ("override", "")
+    assert parse_mention("@review approve", "if-this-ships") == ("override", "")
+    assert parse_mention("@review /teach don't warn about sessions", "if-this-ships") == (
+        "teach",
+        "don't warn about sessions",
+    )
+    assert parse_mention("@review teach don't warn about sessions", "if-this-ships") == (
+        "teach",
+        "don't warn about sessions",
+    )
+    assert parse_mention("@review learn don't warn about sessions", "if-this-ships") == (
+        "teach",
+        "don't warn about sessions",
+    )
+    assert parse_mention("@review.", "if-this-ships") == ("review", "")
+    assert parse_mention("@reviewer", "if-this-ships") == (None, "")
+    assert parse_mention("@reviewer review", "if-this-ships") == (None, "")
+    assert parse_mention("@review-bot", "if-this-ships") == (None, "")
+    assert parse_mention("@review.com", "if-this-ships") == (None, "")
+    assert parse_mention("please @review", "if-this-ships") == (None, "")
+    assert parse_mention("contact foo@review.com", "if-this-ships") == (None, "")
+    assert parse_mention("review", "if-this-ships") == (None, "")
     assert Settings().has_anthropic_wif() is False
     wif = Settings(
         anthropic_federation_rule_id="fdrl_x",
@@ -302,6 +352,10 @@ this only
     assert "asked, missing" in mixed_md
     assert "no try/catch in helpers" in mixed_md
     help_md = help_body("https://github.com/QdRepo/if-this-ships-notes/blob/main/learned.md")
+    assert "@review teach" in help_md
+    assert "@review override" in help_md
+    assert "`@review`" in help_md
+    assert "@review deep" in help_md
     assert "@if-this-ships teach" in help_md
     assert "@if-this-ships override" in help_md
     assert "@if-this-ships review" in help_md
